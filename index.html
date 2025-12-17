@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HiFi Expressive Player</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,100..1000&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    screens: {
+                        'md': '840px', /* Material Design breakpoint */
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --md-sys-color-primary: #D0BCFF;
+            --md-sys-color-on-primary: #381E72;
+            --md-sys-color-primary-container: #4F378B;
+            --md-sys-color-on-primary-container: #EADDFF;
+            --md-sys-color-secondary-container: #4A4458;
+            --md-sys-color-on-secondary-container: #E8DEF8;
+            --md-sys-color-surface: #141218;
+            --md-sys-color-surface-container: #1D1B20;
+            --md-sys-color-surface-variant: #49454F;
+            --md-sys-color-on-surface: #E6E1E5;
+            --md-sys-color-on-surface-variant: #CAC4D0;
+            --md-sys-color-outline: #938F99;
+            --font-main: 'Roboto Flex', sans-serif;
+            --animation-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        body {
+            background-color: var(--md-sys-color-surface);
+            color: var(--md-sys-color-on-surface);
+            font-family: var(--font-main);
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Material 3 Utilities */
+        .m3-surface-container { background-color: var(--md-sys-color-surface-container); }
+        .m3-primary-text { color: var(--md-sys-color-primary); }
+        
+        .m3-card {
+            background: var(--md-sys-color-surface-container);
+            border-radius: 24px; /* M3 Corner radius */
+            transition: transform 0.2s, background-color 0.2s;
+        }
+        .m3-card:active { transform: scale(0.98); }
+
+        .m3-fab {
+            background-color: var(--md-sys-color-primary-container);
+            color: var(--md-sys-color-on-primary-container);
+            transition: all 0.3s var(--animation-spring);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .m3-fab:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.3); transform: translateY(-2px); }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: var(--md-sys-color-outline); border-radius: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+
+        /* Navigation Rail / Bar Transitions */
+        .nav-indicator {
+            transition: width 0.3s var(--animation-spring), background-color 0.3s;
+        }
+
+        /* Animations */
+        .page {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding-bottom: 160px;
+            transition: opacity 0.3s ease, transform 0.4s var(--animation-spring);
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.98);
+        }
+        .page.active {
+            opacity: 1;
+            pointer-events: auto;
+            transform: scale(1);
+            z-index: 10;
+        }
+
+        /* Range Slider M3 Style */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            height: 20px;
+            cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 4px;
+            background: var(--md-sys-color-surface-variant);
+            border-radius: 2px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px; width: 20px; /* Larger target */
+            border-radius: 50%;
+            background: var(--md-sys-color-primary);
+            margin-top: -8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+            transition: transform 0.1s;
+        }
+        input[type=range]:active::-webkit-slider-thumb { transform: scale(1.2); }
+
+        /* Loader */
+        .spinner {
+            width: 24px; height: 24px;
+            border: 3px solid var(--md-sys-color-on-surface-variant);
+            border-bottom-color: var(--md-sys-color-primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Responsive Layout Tweaks */
+        @media (min-width: 840px) {
+            /* Desktop Layout adjustment */
+            #app-container { margin-left: 80px; width: calc(100% - 80px); }
+            #playerUI { 
+                margin-left: 80px; 
+                width: calc(100% - 80px - 2rem) !important; 
+                bottom: 1rem;
+                border-radius: 28px !important;
+            }
+            .page { padding-bottom: 120px; padding-top: 20px; }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col md:flex-row">
+
+    <!-- Desktop Navigation Rail (Hidden on Mobile) -->
+    <aside class="hidden md:flex flex-col items-center w-20 h-full py-8 bg-[var(--md-sys-color-surface)] border-r border-[var(--md-sys-color-outline)]/20 z-50">
+        <div class="mb-8 text-[var(--md-sys-color-primary)]">
+            <i class="ph ph-waves text-4xl"></i>
+        </div>
+        
+        <div class="flex flex-col gap-6 w-full items-center">
+            <button onclick="router('search')" id="rail-search" class="group flex flex-col items-center gap-1 w-full relative">
+                <div class="w-14 h-8 rounded-full flex items-center justify-center transition-colors group-hover:bg-[var(--md-sys-color-surface-variant)]/50 nav-indicator">
+                    <i class="ph ph-magnifying-glass text-2xl"></i>
+                </div>
+                <span class="text-xs font-medium mt-1">Search</span>
+            </button>
+            
+            <button onclick="router('library')" id="rail-library" class="group flex flex-col items-center gap-1 w-full relative">
+                <div class="w-14 h-8 rounded-full flex items-center justify-center transition-colors group-hover:bg-[var(--md-sys-color-surface-variant)]/50 nav-indicator">
+                    <i class="ph ph-playlist text-2xl"></i>
+                </div>
+                <span class="text-xs font-medium mt-1">Library</span>
+            </button>
+
+            <button onclick="router('settings')" id="rail-settings" class="group flex flex-col items-center gap-1 w-full relative">
+                <div class="w-14 h-8 rounded-full flex items-center justify-center transition-colors group-hover:bg-[var(--md-sys-color-surface-variant)]/50 nav-indicator">
+                    <i class="ph ph-gear text-2xl"></i>
+                </div>
+                <span class="text-xs font-medium mt-1">Settings</span>
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main id="app-container" class="relative flex-1 h-full w-full bg-[var(--md-sys-color-surface)] transition-all duration-300">
+        
+        <!-- Mobile Top Bar (Hidden on Desktop) -->
+        <nav class="md:hidden sticky top-0 w-full z-40 p-4 bg-[var(--md-sys-color-surface)]/80 backdrop-blur-md flex justify-between items-center">
+             <h1 class="text-xl font-bold tracking-tight flex items-center gap-2 text-[var(--md-sys-color-primary)]">
+                <i class="ph ph-waves text-2xl"></i> HiFi
+            </h1>
+            <button onclick="router('settings')" class="p-2 rounded-full hover:bg-[var(--md-sys-color-surface-variant)]">
+                <i class="ph ph-gear text-2xl"></i>
+            </button>
+        </nav>
+
+        <!-- Search Page -->
+        <div id="page-search" class="page active px-4 md:px-8">
+            <div class="max-w-5xl mx-auto flex flex-col gap-6 pt-4">
+                <!-- Large Search Header -->
+                <div class="relative w-full z-20">
+                    <input type="text" id="searchInput" 
+                           class="w-full h-16 pl-14 pr-6 rounded-full bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] text-lg placeholder:text-[var(--md-sys-color-on-surface-variant)] focus:outline-none focus:ring-2 focus:ring-[var(--md-sys-color-primary)] transition-all shadow-sm"
+                           placeholder="What do you want to listen to?">
+                    <div class="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
+                        <i class="ph ph-magnifying-glass text-2xl text-[var(--md-sys-color-on-surface-variant)]"></i>
+                    </div>
+                </div>
+
+                <!-- Horizontal Filter Chips -->
+                <div class="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                    <button class="px-6 py-2 rounded-lg border border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-secondary-container)] hover:text-[var(--md-sys-color-on-secondary-container)] transition text-sm font-medium whitespace-nowrap active-chip bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]">All</button>
+                    <!-- Additional filters can be functional later -->
+                </div>
+
+                <div id="searchResults" class="pb-32">
+                    <!-- Default State -->
+                    <div id="searchPlaceholder" class="flex flex-col items-center justify-center mt-20 opacity-30">
+                        <i class="ph ph-vinyl-record text-8xl mb-4"></i>
+                        <p class="text-xl">Discover high-fidelity audio</p>
+                    </div>
+
+                    <!-- Results Container (Hidden initially) -->
+                    <div id="resultsContent" class="hidden flex flex-col gap-8">
+                        <!-- Top Result / Tracks -->
+                        <section>
+                            <h3 class="text-xl font-bold mb-4 px-2">Tracks</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2" id="resultsTracks"></div>
+                        </section>
+
+                        <!-- Albums -->
+                        <section>
+                            <h3 class="text-xl font-bold mb-4 px-2">Albums</h3>
+                            <div class="flex gap-4 overflow-x-auto pb-4 no-scrollbar" id="resultsAlbums"></div>
+                        </section>
+
+                        <!-- Artists -->
+                        <section>
+                            <h3 class="text-xl font-bold mb-4 px-2">Artists</h3>
+                            <div class="flex gap-4 overflow-x-auto pb-4 no-scrollbar" id="resultsArtists"></div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Library Page -->
+        <div id="page-library" class="page px-4 md:px-8">
+            <div class="max-w-5xl mx-auto pt-4">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4">
+                    <div>
+                        <h2 class="text-4xl font-bold text-[var(--md-sys-color-on-surface)]">Your Library</h2>
+                        <p class="text-[var(--md-sys-color-on-surface-variant)] mt-1">Saved tracks and imported playlists</p>
+                    </div>
+                    <div class="flex gap-3 w-full md:w-auto">
+                         <button onclick="exportCSV()" class="flex-1 md:flex-none h-10 px-6 rounded-full border border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] transition font-medium text-sm flex items-center justify-center gap-2">
+                            <i class="ph ph-download-simple"></i> Export
+                        </button>
+                        <button onclick="document.getElementById('csvImport').click()" class="flex-1 md:flex-none h-10 px-6 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:shadow-lg transition font-medium text-sm flex items-center justify-center gap-2">
+                            <i class="ph ph-upload-simple"></i> Import CSV
+                        </button>
+                        <input type="file" id="csvImport" accept=".csv, .txt" class="hidden" onchange="handleImport(this)">
+                    </div>
+                </div>
+                
+                <div id="libraryList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pb-32">
+                    <!-- Library Items -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings Page -->
+        <div id="page-settings" class="page px-4 md:px-8">
+            <div class="max-w-2xl mx-auto pt-8 flex flex-col gap-6">
+                <h2 class="text-3xl font-bold">Settings</h2>
+                
+                <div class="p-6 m3-card">
+                    <h3 class="text-xl font-medium mb-4 flex items-center gap-2"><i class="ph ph-speaker-high"></i> Audio Quality</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button onclick="setQuality('LOW')" class="q-btn p-4 rounded-xl border border-white/10 hover:bg-white/5 text-left transition flex justify-between items-center" data-q="LOW">
+                            <span>Low <span class="text-xs opacity-60 block">128kbps AAC</span></span>
+                        </button>
+                        <button onclick="setQuality('HIGH')" class="q-btn p-4 rounded-xl border border-white/10 hover:bg-white/5 text-left transition flex justify-between items-center" data-q="HIGH">
+                            <span>High <span class="text-xs opacity-60 block">320kbps AAC</span></span>
+                        </button>
+                        <button onclick="setQuality('LOSSLESS')" class="q-btn p-4 rounded-xl bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] text-left transition flex justify-between items-center" data-q="LOSSLESS">
+                            <span>Lossless <span class="text-xs opacity-80 block">FLAC 1411kbps</span></span>
+                            <i class="ph ph-check-circle text-xl"></i>
+                        </button>
+                        <button onclick="setQuality('HI_RES')" class="q-btn p-4 rounded-xl border border-white/10 hover:bg-white/5 text-left transition flex justify-between items-center" data-q="HI_RES">
+                            <span>Hi-Res <span class="text-xs opacity-60 block">Master Quality</span></span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="p-6 m3-card">
+                    <h3 class="text-xl font-medium mb-4 flex items-center gap-2"><i class="ph ph-palette"></i> Theme</h3>
+                    <div class="flex gap-4 flex-wrap">
+                        <button onclick="setTheme('#D0BCFF')" class="w-14 h-14 rounded-full bg-[#D0BCFF] border-4 border-[var(--md-sys-color-surface)] ring-2 ring-[#D0BCFF] hover:scale-110 transition"></button>
+                        <button onclick="setTheme('#F2B8B5')" class="w-14 h-14 rounded-full bg-[#F2B8B5] border-4 border-[var(--md-sys-color-surface)] ring-2 ring-transparent hover:ring-[#F2B8B5] hover:scale-110 transition"></button>
+                        <button onclick="setTheme('#B6C4FF')" class="w-14 h-14 rounded-full bg-[#B6C4FF] border-4 border-[var(--md-sys-color-surface)] ring-2 ring-transparent hover:ring-[#B6C4FF] hover:scale-110 transition"></button>
+                        <button onclick="setTheme('#81C784')" class="w-14 h-14 rounded-full bg-[#81C784] border-4 border-[var(--md-sys-color-surface)] ring-2 ring-transparent hover:ring-[#81C784] hover:scale-110 transition"></button>
+                        <button onclick="setTheme('#FFB74D')" class="w-14 h-14 rounded-full bg-[#FFB74D] border-4 border-[var(--md-sys-color-surface)] ring-2 ring-transparent hover:ring-[#FFB74D] hover:scale-110 transition"></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Player Interface -->
+    <div id="playerContainer" class="fixed bottom-0 left-0 w-full z-50 pointer-events-none md:pl-0">
+        
+        <!-- Navigation Bottom Bar (Mobile Only) -->
+        <div class="md:hidden absolute bottom-0 w-full h-[80px] bg-[var(--md-sys-color-surface)] border-t border-white/5 flex justify-around items-center z-10 pointer-events-auto">
+            <button onclick="router('search')" id="nav-search" class="flex flex-col items-center gap-1 w-full pt-2">
+                <div class="px-5 py-1 rounded-full nav-indicator bg-[var(--md-sys-color-primary-container)]"><i class="ph ph-magnifying-glass text-xl text-[var(--md-sys-color-on-primary-container)]"></i></div>
+                <span class="text-xs font-medium opacity-100">Search</span>
+            </button>
+            <button onclick="router('library')" id="nav-library" class="flex flex-col items-center gap-1 w-full pt-2 opacity-60">
+                <div class="px-5 py-1 rounded-full nav-indicator"><i class="ph ph-playlist text-xl"></i></div>
+                <span class="text-xs font-medium">Library</span>
+            </button>
+        </div>
+
+        <!-- Player Card -->
+        <div id="playerUI" class="pointer-events-auto absolute bottom-[90px] md:bottom-4 left-4 right-4 bg-[var(--md-sys-color-surface-container)] rounded-[20px] p-3 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] overflow-hidden shadow-2xl origin-bottom border border-white/5" style="height: 72px;">
+            
+            <!-- Mini Player -->
+            <div class="flex items-center gap-3 h-[48px] w-full cursor-pointer" onclick="togglePlayerExpand()">
+                <div id="artworkMini" class="w-12 h-12 rounded-xl bg-black/40 flex items-center justify-center shrink-0 overflow-hidden relative">
+                    <i class="ph ph-music-note text-2xl absolute"></i>
+                    <img id="artworkImgMini" class="w-full h-full object-cover hidden transition-opacity duration-300">
+                </div>
+                <div class="flex-1 overflow-hidden flex flex-col justify-center">
+                    <h4 id="trackTitle" class="font-medium truncate text-base text-[var(--md-sys-color-on-surface)]">No Track Playing</h4>
+                    <p id="trackArtist" class="text-xs text-[var(--md-sys-color-on-surface-variant)] truncate">Select a song to start</p>
+                </div>
+                <div class="flex items-center gap-1" onclick="event.stopPropagation()">
+                    <button id="likeBtnMini" class="w-10 h-10 rounded-full hover:bg-[var(--md-sys-color-on-surface)]/10 text-[var(--md-sys-color-on-surface-variant)] flex items-center justify-center transition">
+                         <i class="ph ph-heart text-xl"></i>
+                    </button>
+                    <button id="playBtnMini" class="w-12 h-12 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] flex items-center justify-center hover:scale-105 transition shadow-sm">
+                        <i class="ph ph-play-fill text-xl"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Expanded Controls -->
+            <div class="flex flex-col gap-6 mt-10 opacity-0 transition-opacity duration-300 h-full overflow-y-auto no-scrollbar pb-10" id="expandedControls">
+                
+                <!-- Expanded Artwork -->
+                <div class="w-full aspect-square max-h-[40vh] md:max-h-[50vh] rounded-[24px] bg-black/20 overflow-hidden relative shadow-2xl mx-auto">
+                    <img id="artworkImgBig" class="w-full h-full object-cover opacity-0 transition-opacity duration-500">
+                    <div class="absolute inset-0 flex items-center justify-center opacity-50" id="artworkPlaceholderBig">
+                        <i class="ph ph-music-notes text-6xl"></i>
+                    </div>
+                </div>
+
+                <!-- Info Block -->
+                <div class="flex justify-between items-start">
+                    <div class="flex-1 overflow-hidden pr-4">
+                        <div class="scrolling-text-container overflow-hidden">
+                            <h2 id="bigTitle" class="text-3xl font-bold truncate text-[var(--md-sys-color-on-surface)]">Not Playing</h2>
+                        </div>
+                        <p id="bigArtist" class="text-xl text-[var(--md-sys-color-primary)] truncate mt-1">Select a song</p>
+                    </div>
+                    <button class="p-3 rounded-full bg-[var(--md-sys-color-surface-variant)]/50 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-primary)] transition">
+                        <i class="ph ph-heart text-2xl"></i>
+                    </button>
+                </div>
+
+                <!-- Scrubber -->
+                <div class="flex flex-col gap-2">
+                    <input type="range" id="progressBar" value="0" min="0" max="100" class="w-full accent-[var(--md-sys-color-primary)]">
+                    <div class="flex justify-between text-xs font-medium text-[var(--md-sys-color-on-surface-variant)] px-1">
+                        <span id="currentTime">0:00</span>
+                        <span class="px-2 py-0.5 rounded bg-[var(--md-sys-color-surface-variant)] text-[var(--md-sys-color-primary)] text-[10px] tracking-wider font-bold" id="qualityBadge">LOSSLESS</span>
+                        <span id="totalTime">0:00</span>
+                    </div>
+                </div>
+
+                <!-- Main Controls -->
+                <div class="flex justify-between items-center px-2 md:px-12 mt-2">
+                    <button class="p-4 rounded-full hover:bg-[var(--md-sys-color-on-surface)]/5 text-[var(--md-sys-color-on-surface-variant)] transition"><i class="ph ph-shuffle text-2xl"></i></button>
+                    <button id="prevBtn" class="p-4 rounded-full hover:bg-[var(--md-sys-color-on-surface)]/10 text-[var(--md-sys-color-on-surface)] transition"><i class="ph ph-skip-back-fill text-3xl"></i></button>
+                    
+                    <button id="playBtnBig" class="w-20 h-20 rounded-[28px] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg shadow-[var(--md-sys-color-primary)]/40">
+                        <i class="ph ph-play-fill text-4xl ml-1"></i>
+                    </button>
+                    
+                    <button id="nextBtn" class="p-4 rounded-full hover:bg-[var(--md-sys-color-on-surface)]/10 text-[var(--md-sys-color-on-surface)] transition"><i class="ph ph-skip-forward-fill text-3xl"></i></button>
+                    <button onclick="downloadCurrentTrack()" class="p-4 rounded-full hover:bg-[var(--md-sys-color-on-surface)]/5 text-[var(--md-sys-color-on-surface-variant)] transition"><i class="ph ph-download-simple text-2xl"></i></button>
+                </div>
+            </div>
+
+            <!-- Collapse Handle (Mobile) / Close Btn -->
+            <button onclick="togglePlayerExpand()" class="absolute top-4 right-4 p-2 opacity-0 pointer-events-none transition z-50 bg-black/20 rounded-full backdrop-blur-sm" id="closeExpandBtn">
+                <i class="ph ph-caret-down text-2xl text-white"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Hidden Audio -->
+    <audio id="audioPlayer" crossorigin="anonymous"></audio>
+
+<script>
+/**
+ * ------------------------------------------------------------------
+ * IMPROVED API LOGIC (Failover, Types, Parsing)
+ * ------------------------------------------------------------------
+ */
+
+const API_INSTANCES = ["https://hund.qqdl.site"]; // Add more mirrors here if available
+let currentInstanceIndex = 0;
+
+const getCurrentApiUrl = () => API_INSTANCES[currentInstanceIndex];
+
+const rotateInstance = () => {
+  currentInstanceIndex = (currentInstanceIndex + 1) % API_INSTANCES.length;
+  console.warn(`[Failover] Switching to ${API_INSTANCES[currentInstanceIndex]}`);
+};
+
+const fetchWithFailover = async (endpoint, options = {}, timeoutMs = 10000) => {
+  const maxRetries = API_INSTANCES.length;
+  let attempts = 0;
+
+  while (attempts < maxRetries) {
+    const baseUrl = API_INSTANCES[currentInstanceIndex];
+    // Ensure clean slash handling
+    const url = `${baseUrl.replace(/\/$/, '')}/${endpoint.replace(/^\//, '')}`;
+    
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timeoutId);
+
+      if (response.status === 429 || response.status >= 500) {
+         rotateInstance();
+         attempts++;
+         continue;
+      }
+      return response;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      rotateInstance(); 
+      attempts++;
+    }
+  }
+  throw new Error("All API instances failed.");
+};
+
+// --- Helpers ---
+
+const getTidalImage = (uuid, type = 'cover') => {
+    if (!uuid) return null;
+    const path = uuid.replace(/-/g, '/');
+    const size = type === 'artist' ? '320x320' : type === 'playlist' ? '480x320' : '640x640';
+    return `https://resources.tidal.com/images/${path}/${size}.jpg`;
+};
+
+const enforceHttps = (url) => {
+    if (!url) return '';
+    return url.replace(/^http:/, 'https:');
+};
+
+const extractUrlFromManifest = (manifestText) => {
+  if (!manifestText) return null;
+  const text = manifestText.trim();
+
+  // 1. Try JSON parsing (Standard for Hifi)
+  if (text.startsWith('{') || text.startsWith('[')) {
+      try {
+          const json = JSON.parse(text);
+          if (json.urls && Array.isArray(json.urls) && json.urls.length > 0) return enforceHttps(json.urls[0]);
+          if (json.url) return enforceHttps(json.url);
+      } catch (e) { /* Ignore */ }
+  }
+
+  // 2. XML/Regex Fallback
+  const match = text.match(/(https?:\/\/[^\s"<>]+(?:\.flac|\.mp4|\.m4a|\?token=)[^\s"<>]*)/);
+  if (match && match[1]) {
+      const cleanUrl = match[1].replace(/&amp;/g, '&');
+      return enforceHttps(cleanUrl);
+  }
+
+  return null;
+};
+
+// --- Parsers ---
+
+const extractItems = (data, key) => {
+    if (!data) return [];
+    
+    const root = data.data || data;
+
+    if (key && root[key] && (Array.isArray(root[key].items) || Array.isArray(root[key]))) {
+         return Array.isArray(root[key].items) ? root[key].items : root[key];
+    }
+    
+    if (root && Array.isArray(root.items)) return root.items;
+    if (Array.isArray(root)) return root;
+
+    return [];
+};
+
+const resolveArtistName = (item) => {
+    if (item.artist?.name) return item.artist.name;
+    if (item.artists?.[0]?.name) return item.artists[0].name;
+    if (item.creator?.name) return item.creator.name; 
+    if (item.mainArtist?.name) return item.mainArtist.name;
+    if (item.album?.artist?.name) return item.album.artist.name;
+    return 'Unknown Artist';
+};
+
+const resolveArtistId = (item) => {
+    if (item.artist?.id) return item.artist.id;
+    if (item.artists?.[0]?.id) return item.artists[0].id;
+    return 0;
+};
+
+const parseTrack = (item) => ({
+  id: item.id,
+  title: item.title || 'Unknown Title',
+  artist: resolveArtistName(item),
+  artistId: resolveArtistId(item),
+  cover: getTidalImage(item.album?.cover) || getTidalImage(item.artist?.picture, 'artist'),
+  album: item.album?.title || 'Unknown Album',
+  duration: item.duration || 0,
+  quality: item.audioQuality || 'LOSSLESS'
+});
+
+const parseAlbum = (item) => ({
+    id: item.id,
+    title: item.title || 'Unknown Album',
+    cover: getTidalImage(item.cover),
+    artist: resolveArtistName(item),
+    releaseDate: item.releaseDate
+});
+
+// --- Main API Functions ---
+
+const searchAll = async (query) => {
+  if (!query || !query.trim()) return { tracks: [], albums: [], artists: [] };
+
+  const encoded = encodeURIComponent(query.trim());
+  const TIMEOUT = 8000; 
+
+  try {
+    const [tracksRes, albumsRes, artistsRes] = await Promise.allSettled([
+        fetchWithFailover(`/search/?s=${encoded}`, {}, TIMEOUT).then(r => r.ok ? r.json() : null),
+        fetchWithFailover(`/search/?al=${encoded}`, {}, TIMEOUT).then(r => r.ok ? r.json() : null),
+        fetchWithFailover(`/search/?a=${encoded}`, {}, TIMEOUT).then(r => r.ok ? r.json() : null)
+    ]);
+
+    // Tracks
+    const tracksRaw = tracksRes.status === 'fulfilled' ? extractItems(tracksRes.value, 'tracks') : [];
+    const tracks = tracksRaw.map(parseTrack).filter(t => t.id && t.title);
+
+    // Albums
+    const albumsRaw = albumsRes.status === 'fulfilled' ? extractItems(albumsRes.value, 'albums') : [];
+    const albums = albumsRaw.map(parseAlbum).filter(a => a.id && a.title);
+
+    // Artists (Simplified)
+    const artistsRaw = artistsRes.status === 'fulfilled' ? extractItems(artistsRes.value, 'artists') : [];
+    const artists = artistsRaw.map(a => ({
+        id: a.id,
+        name: a.name,
+        picture: getTidalImage(a.picture, 'artist')
+    })).filter(a => a.id);
+
+    return { tracks, albums, artists };
+
+  } catch (error) {
+    console.error("Search failed:", error);
+    return { tracks: [], albums: [], artists: [] };
+  }
+};
+
+const getStreamUrl = async (trackId) => {
+  const preferredQuality = state.quality || 'LOSSLESS';
+  const qualities = [preferredQuality];
+  ['LOSSLESS', 'HIGH', 'LOW', 'HI_RES'].forEach(q => {
+      if (q !== preferredQuality) qualities.push(q);
+  });
+
+  const TIMEOUT = 15000; 
+
+  for (const quality of qualities) {
+      try {
+          const response = await fetchWithFailover(`/track/?id=${trackId}&quality=${quality}`, {}, TIMEOUT);
+          if (!response.ok) continue;
+
+          const json = await response.json();
+          
+          let items = [];
+          if (json.data) items = [json.data]; 
+          else if (Array.isArray(json)) items = json;
+          else items = [json];
+
+          // 1. Direct URL check
+          for (const item of items) {
+              const directUrl = item.OriginalTrackUrl || item.originalTrackUrl || item.url;
+              if (directUrl && directUrl.startsWith('http')) {
+                  console.log(`[Stream] Found direct URL (${quality})`);
+                  return enforceHttps(directUrl);
+              }
+          }
+
+          // 2. Manifest check
+          for (const item of items) {
+              if (item.manifest) {
+                  try {
+                      // Some APIs return base64 manifest
+                      const base64 = item.manifest.replace(/-/g, '+').replace(/_/g, '/');
+                      const decoded = atob(base64);
+                      
+                      const url = extractUrlFromManifest(decoded);
+                      if (url) {
+                          console.log(`[Stream] Decoded manifest (${quality})`);
+                          return url;
+                      }
+                  } catch (e) {
+                      // Try direct text
+                      const url = extractUrlFromManifest(item.manifest);
+                      if (url) return url;
+                  }
+              }
+          }
+      } catch (e) { }
+  }
+
+  throw new Error("Failed to resolve a playable stream URL.");
+};
+
+/**
+ * ------------------------------------------------------------------
+ * APP LOGIC & UI
+ * ------------------------------------------------------------------
+ */
+
+const state = {
+    queue: [],
+    currentTrack: null,
+    isPlaying: false,
+    expanded: false,
+    quality: localStorage.getItem('hifi_quality') || 'LOSSLESS'
+};
+
+const $ = id => document.getElementById(id);
+
+function formatTime(s) {
+    if(isNaN(s)) return '0:00';
+    const m = Math.floor(s/60);
+    const sec = Math.floor(s%60);
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+}
+
+// --- Interaction ---
+
+async function performSearch() {
+    const q = $('searchInput').value.trim();
+    if(!q) return;
+
+    $('searchPlaceholder').classList.add('hidden');
+    $('resultsContent').classList.remove('hidden');
+    
+    // Clear previous
+    $('resultsTracks').innerHTML = '<div class="spinner"></div>';
+    $('resultsAlbums').innerHTML = '';
+    $('resultsArtists').innerHTML = '';
+
+    const data = await searchAll(q);
+    
+    // Render Tracks
+    $('resultsTracks').innerHTML = '';
+    if(data.tracks.length > 0) {
+        data.tracks.forEach(t => {
+            const el = document.createElement('div');
+            el.className = 'flex items-center gap-3 p-3 rounded-2xl hover:bg-[var(--md-sys-color-surface-container)] transition cursor-pointer group border border-transparent hover:border-[var(--md-sys-color-outline)]/20';
+            el.innerHTML = `
+                <div class="w-14 h-14 rounded-xl bg-[var(--md-sys-color-surface-variant)] overflow-hidden shrink-0 relative">
+                    ${t.cover ? `<img src="${t.cover}" class="w-full h-full object-cover">` : '<i class="ph ph-music-note absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></i>'}
+                    <div class="absolute inset-0 bg-black/40 hidden group-hover:flex items-center justify-center backdrop-blur-[2px]">
+                        <i class="ph ph-play-fill text-white text-2xl"></i>
+                    </div>
+                </div>
+                <div class="flex-1 overflow-hidden">
+                    <h4 class="font-medium truncate text-[var(--md-sys-color-on-surface)]">${t.title}</h4>
+                    <p class="text-sm text-[var(--md-sys-color-on-surface-variant)] truncate">${t.artist}</p>
+                </div>
+                <button class="p-2 rounded-full hover:bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-primary)] opacity-0 group-hover:opacity-100 transition" onclick="event.stopPropagation(); addToLibrary(JSON.parse('${JSON.stringify(t).replace(/'/g, "&apos;")}'))">
+                    <i class="ph ph-heart"></i>
+                </button>
+            `;
+            el.onclick = () => playTrack(t);
+            $('resultsTracks').appendChild(el);
+        });
+    } else {
+        $('resultsTracks').innerHTML = '<p class="opacity-50 italic pl-2">No tracks found</p>';
+    }
+
+    // Render Albums
+    $('resultsAlbums').innerHTML = '';
+    if(data.albums.length > 0) {
+        data.albums.forEach(a => {
+            const el = document.createElement('div');
+            el.className = 'min-w-[140px] w-[140px] flex flex-col gap-2 p-2 rounded-2xl hover:bg-[var(--md-sys-color-surface-container)] transition cursor-pointer';
+            el.innerHTML = `
+                <div class="w-full aspect-square rounded-[18px] bg-[var(--md-sys-color-surface-variant)] overflow-hidden shadow-sm relative">
+                    ${a.cover ? `<img src="${a.cover}" class="w-full h-full object-cover">` : '<i class="ph ph-disc absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-4xl"></i>'}
+                </div>
+                <div>
+                    <h4 class="font-medium truncate text-sm">${a.title}</h4>
+                    <p class="text-xs text-[var(--md-sys-color-on-surface-variant)] truncate">${a.artist}</p>
+                </div>
+            `;
+            // Add click handler for albums if needed later (to load album tracks)
+            $('resultsAlbums').appendChild(el);
+        });
+    }
+
+    // Render Artists
+    $('resultsArtists').innerHTML = '';
+    if(data.artists.length > 0) {
+        data.artists.forEach(a => {
+            const el = document.createElement('div');
+            el.className = 'min-w-[120px] w-[120px] flex flex-col items-center gap-2 p-2 cursor-pointer';
+            el.innerHTML = `
+                <div class="w-full aspect-square rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden shadow-sm">
+                    ${a.picture ? `<img src="${a.picture}" class="w-full h-full object-cover">` : ''}
+                </div>
+                <h4 class="font-medium truncate text-sm text-center w-full">${a.name}</h4>
+            `;
+            $('resultsArtists').appendChild(el);
+        });
+    }
+}
+
+// --- Playback ---
+
+const audio = $('audioPlayer');
+
+async function playTrack(track) {
+    // Optimistic UI update
+    state.currentTrack = track;
+    updatePlayerUI();
+    
+    // Loading state in play button
+    $('playBtnMini').innerHTML = '<div class="spinner w-4 h-4 border-2"></div>';
+    $('playBtnBig').innerHTML = '<div class="spinner w-6 h-6 border-4"></div>';
+
+    try {
+        const streamUrl = await getStreamUrl(track.id);
+        
+        audio.src = streamUrl;
+        audio.play().then(() => {
+            state.isPlaying = true;
+            updatePlayerUI();
+            updateMediaSession();
+            addToLibrary(track); // Auto-add to library/history
+        }).catch(e => {
+            console.error("Play error", e);
+            state.isPlaying = false;
+            updatePlayerUI();
+        });
+    } catch (e) {
+        alert("Could not play this track: " + e.message);
+        state.isPlaying = false;
+        updatePlayerUI();
+    }
+}
+
+function updatePlayerUI() {
+    const t = state.currentTrack;
+    if(!t) return;
+
+    // Texts
+    $('trackTitle').innerText = t.title;
+    $('trackArtist').innerText = t.artist;
+    $('bigTitle').innerText = t.title;
+    $('bigArtist').innerText = t.artist;
+    $('qualityBadge').innerText = state.quality;
+
+    // Artwork
+    if(t.cover) {
+        $('artworkImgMini').src = t.cover;
+        $('artworkImgMini').classList.remove('hidden');
+        $('artworkImgBig').src = t.cover;
+        $('artworkImgBig').classList.remove('opacity-0');
+        $('artworkPlaceholderBig').classList.add('hidden');
+        
+        // Match player color to a simple dominant-like tint (pseudo)
+        // In real app, use ColorThief. Here we just ensure contrast.
+    } else {
+        $('artworkImgMini').classList.add('hidden');
+    }
+
+    // Icons
+    const miniIcon = state.isPlaying ? '<i class="ph ph-pause-fill text-xl"></i>' : '<i class="ph ph-play-fill text-xl"></i>';
+    const bigIcon = state.isPlaying ? '<i class="ph ph-pause-fill text-4xl ml-1"></i>' : '<i class="ph ph-play-fill text-4xl ml-1"></i>';
+    
+    $('playBtnMini').innerHTML = miniIcon;
+    $('playBtnBig').innerHTML = bigIcon;
+}
+
+function togglePlay() {
+    if(!audio.src) return;
+    if(audio.paused) {
+        audio.play();
+        state.isPlaying = true;
+    } else {
+        audio.pause();
+        state.isPlaying = false;
+    }
+    updatePlayerUI();
+}
+
+function togglePlayerExpand() {
+    const p = $('playerUI');
+    const controls = $('expandedControls');
+    const closeBtn = $('closeExpandBtn');
+    
+    state.expanded = !state.expanded;
+
+    // Handle Desktop vs Mobile Expand
+    const isDesktop = window.innerWidth >= 840;
+
+    if(state.expanded) {
+        if(isDesktop) {
+            p.style.height = '600px'; // Fixed height card on desktop
+        } else {
+            p.style.height = 'calc(100vh - 20px)';
+        }
+        
+        // Transition styles
+        controls.classList.remove('opacity-0');
+        controls.style.pointerEvents = 'auto';
+        closeBtn.style.opacity = '1';
+        closeBtn.style.pointerEvents = 'auto';
+        
+        // Hide Mini Player elements slightly
+        $('artworkMini').style.opacity = '0';
+        $('likeBtnMini').style.opacity = '0';
+        $('playBtnMini').style.opacity = '0';
+        
+    } else {
+        p.style.height = '72px';
+        controls.classList.add('opacity-0');
+        controls.style.pointerEvents = 'none';
+        closeBtn.style.opacity = '0';
+        closeBtn.style.pointerEvents = 'none';
+        
+        // Show Mini Player
+        $('artworkMini').style.opacity = '1';
+        $('likeBtnMini').style.opacity = '1';
+        $('playBtnMini').style.opacity = '1';
+    }
+}
+
+// --- Routing & Navigation ---
+
+function router(pageId) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    $('page-'+pageId).classList.add('active');
+    
+    // Update Indicators (Both Mobile and Rail)
+    const indicators = document.querySelectorAll('.nav-indicator');
+    indicators.forEach(i => {
+        i.classList.remove('bg-[var(--md-sys-color-primary-container)]', 'text-[var(--md-sys-color-on-primary-container)]');
+        i.classList.add('text-[var(--md-sys-color-on-surface-variant)]');
+    });
+
+    // Determine active button IDs based on prefix
+    const activeNavIds = ['nav-'+pageId, 'rail-'+pageId];
+    
+    activeNavIds.forEach(id => {
+        const btn = $(id);
+        if(btn) {
+            const ind = btn.querySelector('.nav-indicator');
+            ind.classList.add('bg-[var(--md-sys-color-primary-container)]', 'text-[var(--md-sys-color-on-primary-container)]');
+            ind.classList.remove('text-[var(--md-sys-color-on-surface-variant)]');
+            
+            // Text color for mobile nav
+            if(id.startsWith('nav')) {
+                // simple loop to reset all text opacity
+                document.querySelectorAll('#nav-search, #nav-library').forEach(b => b.classList.add('opacity-60'));
+                btn.classList.remove('opacity-60');
+            }
+        }
+    });
+
+    if(pageId === 'library') renderLibrary();
+}
+
+// --- Library & CSV ---
+
+const DB_NAME = 'HifiPlayerDB';
+const STORE_NAME = 'tracks';
+
+function openDB() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onerror = e => reject(e);
+        request.onsuccess = e => resolve(e.target.result);
+        request.onupgradeneeded = e => {
+            e.target.result.createObjectStore(STORE_NAME, { keyPath: "id" });
+        };
+    });
+}
+
+async function addToLibrary(track) {
+    if(!track.id) return;
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(track);
+}
+
+async function getLibrary() {
+    const db = await openDB();
+    return new Promise(resolve => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result);
+    });
+}
+
+async function renderLibrary() {
+    const list = await getLibrary();
+    const container = $('libraryList');
+    container.innerHTML = '';
+    
+    if(list.length === 0) {
+        container.innerHTML = '<p class="text-center w-full col-span-3 mt-10 opacity-50">Library is empty. Search for songs to add them.</p>';
+        return;
+    }
+
+    list.forEach(t => {
+        const el = document.createElement('div');
+        el.className = 'flex items-center gap-3 p-3 rounded-2xl bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-variant)] transition cursor-pointer group border border-white/5';
+        el.innerHTML = `
+             <div class="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                ${t.cover ? `<img src="${t.cover}" class="w-full h-full object-cover">` : '<i class="ph ph-music-note"></i>'}
+             </div>
+             <div class="flex-1 overflow-hidden" onclick="playTrack(JSON.parse('${JSON.stringify(t).replace(/'/g, "&apos;")}'))">
+                <div class="font-medium text-sm truncate">${t.title}</div>
+                <div class="text-xs opacity-70 truncate">${t.artist}</div>
+             </div>
+             <button onclick="removeFromLib('${t.id}')" class="p-2 text-[var(--md-sys-color-error)] hover:bg-white/10 rounded-full"><i class="ph ph-trash"></i></button>
+        `;
+        container.appendChild(el);
+    });
+}
+
+async function removeFromLib(id) {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => renderLibrary();
+}
+
+// CSV Export
+function exportCSV() {
+    getLibrary().then(tracks => {
+        if(tracks.length === 0) return alert('Library empty');
+        let csvContent = "data:text/csv;charset=utf-8,Title,Artist,ID\n";
+        tracks.forEach(t => {
+            const title = t.title.replace(/,/g, '');
+            const artist = t.artist.replace(/,/g, '');
+            csvContent += `${title},${artist},${t.id}\n`;
+        });
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "my_hifi_playlist.csv");
+        document.body.appendChild(link);
+        link.click();
+    });
+}
+
+// CSV Import
+async function handleImport(input) {
+    const file = input.files[0];
+    if(!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        const text = e.target.result;
+        const lines = text.split('\n');
+        let importedCount = 0;
+        
+        // Indicate loading
+        const btn = document.querySelector('#page-library button i.ph-upload-simple').parentElement;
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '<div class="spinner w-4 h-4"></div> Processing...';
+
+        for(let line of lines) {
+            line = line.trim();
+            if(!line || line.toLowerCase().startsWith('title,')) continue;
+            
+            // Format 1: Title - Artist
+            // Format 2: Title,Artist,ID (CSV Export format)
+            
+            let query = '';
+            
+            if(line.includes(',') && !line.includes(' - ')) {
+                // Assume CSV format
+                const parts = line.split(',');
+                if(parts[0] && parts[1]) query = `${parts[0]} ${parts[1]}`;
+            } else if (line.includes('-')) {
+                // Assume Artist - Title format
+                query = line.replace('-', ' ');
+            } else {
+                query = line;
+            }
+            
+            if(query) {
+                try {
+                    const data = await searchAll(query);
+                    if(data.tracks.length > 0) {
+                        await addToLibrary(data.tracks[0]);
+                        importedCount++;
+                    }
+                } catch(err) { console.log('Import skip', line); }
+            }
+        }
+        
+        btn.innerHTML = originalText;
+        alert(`Imported ${importedCount} tracks!`);
+        renderLibrary();
+    };
+    reader.readAsText(file);
+}
+
+function downloadCurrentTrack() {
+    if(!state.currentTrack || !audio.src) return;
+    window.open(audio.src, '_blank');
+}
+
+// --- Audio Events ---
+
+audio.addEventListener('timeupdate', () => {
+    if(!audio.duration) return;
+    const p = (audio.currentTime / audio.duration) * 100;
+    $('progressBar').value = p || 0;
+    $('currentTime').innerText = formatTime(audio.currentTime);
+    $('totalTime').innerText = formatTime(audio.duration);
+    
+    if ('mediaSession' in navigator) {
+        navigator.mediaSession.setPositionState({
+            duration: audio.duration,
+            playbackRate: audio.playbackRate,
+            position: audio.currentTime
+        });
+    }
+});
+
+$('progressBar').addEventListener('input', (e) => {
+    const time = (e.target.value / 100) * audio.duration;
+    audio.currentTime = time;
+});
+
+function updateMediaSession() {
+    if ('mediaSession' in navigator && state.currentTrack) {
+        const t = state.currentTrack;
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: t.title,
+            artist: t.artist,
+            artwork: [ { src: t.cover || 'https://via.placeholder.com/512', sizes: '512x512', type: 'image/jpeg' } ]
+        });
+
+        navigator.mediaSession.setActionHandler('play', togglePlay);
+        navigator.mediaSession.setActionHandler('pause', togglePlay);
+        navigator.mediaSession.setActionHandler('previoustrack', () => {}); // Hook up queue logic if added
+        navigator.mediaSession.setActionHandler('nexttrack', () => {}); 
+    }
+}
+
+// --- Init & Theme ---
+
+function setTheme(colorHex) {
+    const root = document.documentElement;
+    root.style.setProperty('--md-sys-color-primary', colorHex);
+    // Rough calc for container/variants to keep it simple without a full HSL library
+    root.style.setProperty('--md-sys-color-primary-container', colorHex + '40'); 
+    localStorage.setItem('hifi_theme', colorHex);
+}
+
+function setQuality(q) {
+    state.quality = q;
+    localStorage.setItem('hifi_quality', q);
+    document.querySelectorAll('.q-btn').forEach(b => {
+        const isSelected = b.dataset.q === q;
+        b.className = isSelected 
+            ? 'q-btn p-4 rounded-xl bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] text-left transition flex justify-between items-center'
+            : 'q-btn p-4 rounded-xl border border-white/10 hover:bg-white/5 text-left transition flex justify-between items-center';
+        
+        // Toggle checkmark if needed, simplified here
+        const span = b.querySelector('span');
+        if(isSelected && !b.querySelector('.ph-check-circle')) {
+            b.innerHTML += '<i class="ph ph-check-circle text-xl"></i>';
+        } else if (!isSelected) {
+            const icon = b.querySelector('.ph-check-circle');
+            if(icon) icon.remove();
+        }
+    });
+}
+
+// Global Listeners
+$('searchInput').addEventListener('keypress', (e) => { if(e.key === 'Enter') performSearch() });
+$('playBtnMini').addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+$('playBtnBig').addEventListener('click', togglePlay);
+$('closeExpandBtn').addEventListener('click', (e) => { e.stopPropagation(); togglePlayerExpand(); });
+
+// Load Saved
+const savedTheme = localStorage.getItem('hifi_theme');
+if(savedTheme) setTheme(savedTheme);
+setQuality(state.quality);
+
+// Initial Route
+if(window.innerWidth >= 840) router('search'); // Desktop defaults to search
+else router('search');
+
+</script>
+</body>
+</html>
